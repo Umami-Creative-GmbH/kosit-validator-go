@@ -1,5 +1,10 @@
 # KoSIT Validator in Go
 
+> [!WARNING]
+> This project is only a test to evaluate the improvements of Go over Java for the KoSIT Validator.
+> **Do not use it in production.** We do not guarantee that it is always up to date.
+> For the official Validator, go to the [official KoSIT repository](https://github.com/itplr-kosit/validator).
+
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8)](https://go.dev/)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
