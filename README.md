@@ -1,23 +1,42 @@
-# KoSIT Validator
+# KoSIT Validator in Go
 
-[![Maven Central](https://img.shields.io/maven-central/v/org.kosit/validator)](https://central.sonatype.com/artifact/org.kosit/validator)
+[![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8)](https://go.dev/)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202-blue)](https://www.apache.org/licenses/LICENSE-2.0)
-
 
 ## Introduction
 
-The Validator is an XML validation engine to validate and process XML files in various formats. It basically does the following in order:
+This is a Go port of the [KoSIT Validator](https://github.com/itplr-kosit/validator), an engine that validates and processes XML files in various formats.
+It builds as a single executable and needs neither Java nor native XML libraries at runtime.
+It runs existing 1.x validation configurations and is checked against the official Java release 1.6.3.
 
-1. identify actual XML format 
-1. validate the XML file (using schema  and schematron rules)
+For each document, the Validator does the following in order:
+
+1. identify the actual XML format
+1. validate the XML file (using schema and Schematron rules)
 1. generate a custom report / extract custom data from the XML file
-1. compute an acceptance status (according the supplied schema and rules)
+1. compute an acceptance status (according to the supplied schema and rules)
 
-The Validator depends on self defined [scenarios](docs/configurations.md) in order to fully configure the whole process.
-It always creates a [validation report in XML](docs/configurations.md#validators-report). The actual content of the report can also be controlled by the scenario.
+The Validator depends on self-defined [scenarios](docs/configurations.md) to configure the whole process.
+It creates a [validation report in XML](docs/configurations.md#validators-report), whose content can be controlled by the scenario.
 
 See [architecture](docs/architecture.md) for information about the whole validation process.
 
+## Quick start
+
+Build the executable from source with Go 1.27 or newer, then validate one of the bundled examples:
+
+```sh
+git clone https://github.com/Umami-Creative-GmbH/kosit-validator-go.git
+cd kosit-validator-go
+make build
+
+sample=src/test/resources/examples/simple
+mkdir -p target/reports
+./validator -s "$sample/scenarios-with-relative-paths.xml" -o target/reports "$sample/input/simple.xml"
+```
+
+The report is written to `target/reports`. To deploy, copy the `validator` executable and your validation configuration to the target machine.
+The framework schemas and the daemon UI are embedded in the executable.
 
 ## Validation configurations
 
@@ -39,143 +58,102 @@ Here are some public validation configurations:
   * Source code is available on [GitHub](https://github.com/itplr-kosit/validator-configuration-xgewerbeanzeige)
   * [Releases](https://github.com/itplr-kosit/validator-configuration-xgewerbeanzeige/releases) can also be downloaded
 
-## Optional Go validator
-
-Build a standalone executable with Go 1.27 or newer. It includes the framework
-schemas and daemon UI. You can run it without Java or native XML libraries.
-
-```sh
-make build
-sample=src/test/resources/examples/simple
-mkdir -p target/reports
-./validator -s "$sample/scenarios-with-relative-paths.xml" -o target/reports "$sample/input/simple.xml"
-./validator --help
-```
-
-Use your existing `scenarios.xml` and resources. Add `-r` if the resource root
-differs from the configuration directory. For the HTTP service, run
-`./validator -s path/to/scenarios.xml -D`.
-
-The [Go guide](docs/go.md) covers the library, CLI and HTTP service.
-See the [Go, Rust and Java comparison](benchmarks/three-way/README.md)
-for XRechnung performance and the
-[compatibility checks](benchmarks/README.md#limits) for known limitations.
-
 ## Usage
 
 The Validator can be used in three different ways:
 
-* as standalone application running from the CLI
-* as library embedded within a custom application
-* as a daemon providing an http interface
+* as a standalone application running from the command line
+* as a library embedded in a Go application
+* as a daemon providing an HTTP interface
 
-### Standalone Command Line Interface (CLI)
+The [Go guide](docs/go.md) covers all three in detail.
 
-**Important hint**: since v1.5.1 the filename has been changed from `validationtool-*` to `validator-*`
+### Command line
 
-The general way using the CLI is:
-
-```shell
-java -jar validator-<version>-standalone.jar -s <scenario-config-file> [-r <repository-path>]
-[OPTIONS] [FILE] [FILE] [FILE] ...
+```sh
+./validator -s <scenario-config-file> [-r <repository-path>] [OPTIONS] [FILE]...
 ```
 
-The help option displays further CLI options to customize the process:
+Add `-r` if the resources are not located in the directory of the scenario file.
+The exit status is the number of rejected documents. On Linux and macOS it wraps at 256, so for larger batches check the printed summary or the reports instead.
+Run `./validator --help` for all options.
 
-```shell
-java -jar validator-<version>-standalone.jar --help
+### Go library
+
+Load a configuration once and reuse it. A validator is safe for concurrent use.
+
+```go
+v, err := validator.Load(validator.Config{Scenarios: "path/to/scenarios.xml"})
+if err != nil {
+    log.Fatal(err)
+}
+result, err := v.CheckFile("invoice.xml")
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(result.IsAcceptable(), result.Recommendation)
 ```
 
-A concrete example with a specific Validator configuration can be found on 
-[validator-configuration-bis](https://github.com/itplr-kosit/validator-configuration-bis)
+The module path is still the upstream path `github.com/itplr-kosit/validator`.
+To import this port, add a `replace` directive that points to your local checkout, as shown in [Embed the library](docs/go.md#embed-the-library).
 
-The [CLI documentation](./docs/cli.md) shows further configuration options.
+### Daemon mode
 
-### Application User Interface (API / embedded usage)
+Start the Validator as an HTTP server with the `-D` option:
 
-The Validator can also be used in own Java Applications via the API. An example use of the API as follows:
-
-```java
-URL scenarios = this.getClass().getClassLoader().getResource("scenarios.xml");
-Configuration config = Configuration.load(scenarios.toURI()).build(ProcessorProvider.getProcessor());
-Check validator = new DefaultCheck(config);
-
-Input document = InputFactory.read(testDocument);
-Result report = validator.checkInput(document);
-
-// examine the result here
+```sh
+./validator -s <scenario-config-file> -D -H localhost -P 8080
 ```
 
-The  [API documentation](./docs/api.md) shows further configuration options.
+Then send one XML document per request:
 
-**Note:** With Java 11+, you need to include a dependency to `org.glassfish.jaxb:jaxb-runtime` in your project explicitly,
-as that dependency is marked `optional` in this project and will thus not be resolved transitively.
-
-### Daemon-Mode
-
-You can also start the validator as a HTTP-Server. Just start it in _Daemon-Mode_ with the `-D` option.
-
-```shell
-java -jar  validator-<version>-standalone.jar  -s <scenario-config-file> -D
+```sh
+curl -i -H 'Content-Type: application/xml' --data-binary @invoice.xml http://localhost:8080/invoice.xml
 ```
 
+The server responds with 200 for accepted documents, 406 for rejected ones and 422 for processing failures with a report.
+It has no built-in authentication. See [HTTP service](docs/go.md#http-service) for the endpoints, options and deployment advice.
 
-The [daemon documentation](./docs/daemon.md) shows more usage details and further configuration options.
+## Compatibility and performance
 
-## Packages
+With the XRechnung 3.0.2 configuration, the Go port matched the official Java Validator 1.6.3 on decisions, fired rules, messages and severity levels for all 298 test documents.
+In the same comparison on one host, measured with 16 clients and accepted invoices only:
 
-The Validator distribution contains the following artifacts:
+| | Go | Java 1.6.3 |
+| --- | ---: | ---: |
+| Throughput, new connection per invoice | 498.3 invoices/s | 331.4 invoices/s |
+| Throughput, persistent connections | 509.1 invoices/s | 202.5 invoices/s |
+| Startup until ready | 0.38 s | 9.22 s |
+| Median peak memory | 220 MiB | 1,980 MiB |
 
-1. **validator-`<version>`.jar**: Java library for embedded use within an application
-1. **validator-`<version>`-standalone.jar**: Uber-JAR for standalone usage containing all dependencies in one jar file. This file comes with JAXB *embedded* and can be used with Java >= 11)
-1. **libs/**: directory containing all (incl. optional) dependencies of the validator
+See the [full comparison](benchmarks/three-way/README.md) for the method and all results.
+These results do not establish compatibility with every custom scenario. The engine targets XML 1.0 and XSD 1.0, and JVM extension functions are not supported.
+Read the [known limits](benchmarks/README.md#limits) before you migrate.
 
-## Installation
+## Development
 
-Download from the following sources is possible:
+| Command | Purpose |
+| --- | --- |
+| `make build` | Build the `validator` executable |
+| `make test` | Run `go vet` and the tests |
+| `make race` | Run the tests with the race detector |
+| `make bench` | Run the Go benchmarks |
+| `make compare JAR=<path>` | Compare the output with the Java standalone JAR |
 
-* GitHub releases: https://github.com/itplr-kosit/validator/releases
-    * This release contains a ZIP file with all the different JAR variants
-* Maven Central with the below coordinates (replace `x.y.z` with the actual version to use)
+### Java sources
 
-```xml
-<dependency>
-    <groupId>org.kosit</groupId>
-    <artifactId>validator</artifactId>
-    <version>x.y.z</version>
-</dependency>
-```
+The original Java implementation and its Maven build remain in this repository. You do not need them to build or run the Go validator.
+The Go build does embed the schemas and daemon UI stored under `src/main`, and the Go tests use the examples under `src/test/resources`, so keep those directories.
 
-To use the standalone version with Maven coordinates, add the respective classifier:
-
-```xml
-<dependency>
-    <groupId>org.kosit</groupId>
-    <artifactId>validator</artifactId>
-    <version>x.y.z</version>
-    <classifier>standalone</classifier>
-</dependency>
-```
-
-## Roadmap
-
-This section describes the next steps planned in the Validator development.
-
-* Version 1.5.x is frozen - no maintainance, no support
-* Version 1.6.x - no feature development, but maintainance and best-effort support
-* Develop version 2.0.0 which will include major API incompatibilities - Winter 2025 
-    * Rework scenarios.xml
-    * Rework report output engine
-    * Change the output type to [XVRL](https://github.com/xproc/xvrl)-based document types &rarr; this implies that existing XSL templates need to be updated
-    * Consider multi Schematron engine support
-    * Extract the daemon mode into its own submodule
-    * Consider extracting the CLI into its own submodule
-* The release of version 2.0.0 implies a feature-freeze for version 1.6
+The [CLI](docs/cli.md), [API](docs/api.md), [daemon](docs/daemon.md) and [contribution](docs/contribute.md) pages still describe the Java implementation.
+For Java releases and Maven coordinates, see the [upstream project](https://github.com/itplr-kosit/validator).
 
 ## Authors & Acknowledgements
 
+The original Validator is developed by the [Koordinierungsstelle für IT-Standards (KoSIT)](https://xeinkauf.de/).
 We are thankful to numerous third-party [contributors](https://github.com/itplr-kosit/validator/graphs/contributors).
 
 ## License
 
 The Validator is licensed under the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0).
+See [NOTICE](NOTICE) for attributions.
